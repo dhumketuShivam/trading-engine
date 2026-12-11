@@ -16,7 +16,7 @@ FetchContent_Declare(googletest
 FetchContent_MakeAvailable(googletest)
 
 enable_testing()
-add_executable(engine_tests tests/test_sanity.cpp)
+add_executable(engine_tests tests/test_sanity.cpp tests/test_order.cpp)
 target_link_libraries(engine_tests PRIVATE engine GTest::gtest_main)
 include(GoogleTest)
 gtest_discover_tests(engine_tests)
