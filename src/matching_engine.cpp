@@ -16,7 +16,12 @@ bool crosses(const Order& incoming, const Order& resting) {
 
 std::vector<Trade> MatchingEngine::submit(Order order) {
     std::vector<Trade> trades;
-    if (order.quantity == 0 || book_.contains(order.id)) return trades;
+
+    if (order.quantity == 0 || book_.contains(order.id)) {
+        bus_.publish(OrderRejected{order.id});
+        return trades;
+    }
+    bus_.publish(OrderAccepted{order});
 
     const bool incoming_is_buy = (order.side == Side::Buy);
     const Side opposite = incoming_is_buy ? Side::Sell : Side::Buy;
@@ -27,22 +32,33 @@ std::vector<Trade> MatchingEngine::submit(Order order) {
 
         const Quantity qty = std::min(order.remaining(), resting->remaining());
 
-        trades.push_back(Trade{
+        const Trade trade{
             .buy_order_id  = incoming_is_buy ? order.id : resting->id,
             .sell_order_id = incoming_is_buy ? resting->id : order.id,
             .price         = resting->price,   // resting order's price
-            .quantity      = qty});
+            .quantity      = qty};
+        trades.push_back(trade);
+        bus_.publish(TradeExecuted{trade});
 
         order.fill(qty);
         resting->fill(qty);
         if (resting->is_filled()) book_.pop_best(opposite);
     }
 
-    // Leftover Limit quantity waits in the book. Leftover Market quantity is dropped.
-    if (!order.is_filled() && order.type == OrderType::Limit) {
-        book_.add(order);
+    if (!order.is_filled()) {
+        if (order.type == OrderType::Limit) {
+            book_.add(order);                       // rest in the book
+        } else {
+            bus_.publish(OrderCancelled{order.id}); // market leftover is dropped
+        }
     }
     return trades;
+}
+
+bool MatchingEngine::cancel(OrderId id) {
+    const bool removed = book_.cancel(id);
+    if (removed) bus_.publish(OrderCancelled{id});
+    return removed;
 }
 
 } // namespace engine

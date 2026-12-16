@@ -15,8 +15,10 @@ FetchContent_Declare(googletest
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(googletest)
 
+add_executable(demo apps/demo.cpp)
+target_link_libraries(demo PRIVATE engine)
 enable_testing()
-add_executable(engine_tests tests/test_sanity.cpp tests/test_order.cpp tests/test_order_book.cpp tests/test_matching_engine.cpp)
+add_executable(engine_tests tests/test_sanity.cpp tests/test_order.cpp tests/test_order_book.cpp tests/test_matching_engine.cpp tests/test_events.cpp)
 target_link_libraries(engine_tests PRIVATE engine GTest::gtest_main)
 include(GoogleTest)
 gtest_discover_tests(engine_tests)
