@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_library(engine src/version.cpp)
+add_library(engine src/version.cpp src/order_book.cpp)
 target_include_directories(engine PUBLIC include)
 target_compile_options(engine PRIVATE -Wall -Wextra -Wpedantic)
 
@@ -16,7 +16,7 @@ FetchContent_Declare(googletest
 FetchContent_MakeAvailable(googletest)
 
 enable_testing()
-add_executable(engine_tests tests/test_sanity.cpp tests/test_order.cpp)
+add_executable(engine_tests tests/test_sanity.cpp tests/test_order.cpp tests/test_order_book.cpp)
 target_link_libraries(engine_tests PRIVATE engine GTest::gtest_main)
 include(GoogleTest)
 gtest_discover_tests(engine_tests)
