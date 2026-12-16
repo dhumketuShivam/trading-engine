@@ -17,6 +17,9 @@ public:
     std::optional<Price> best_ask() const;
 
     Quantity volume_at(Side side, Price price) const;
+    bool contains(OrderId id) const { return index_.contains(id); }
+    Order* best_order(Side side);   // first in line at the best price, or nullptr
+    void pop_best(Side side);       // remove that order from the book
     std::size_t order_count() const { return index_.size(); }
 
 private:

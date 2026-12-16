@@ -23,6 +23,13 @@ Quantity level_volume(const Book& book, Price price) {
     return total;
 }
 
+
+template <typename Book>
+Order* front_order(Book& book) {
+    if (book.empty()) return nullptr;
+    return &book.begin()->second.front();
+}
+
 } // namespace
 
 bool OrderBook::add(const Order& order) {
@@ -61,6 +68,16 @@ std::optional<Price> OrderBook::best_ask() const {
 Quantity OrderBook::volume_at(Side side, Price price) const {
     return side == Side::Buy ? level_volume(bids_, price)
                              : level_volume(asks_, price);
+}
+
+
+Order* OrderBook::best_order(Side side) {
+    return side == Side::Buy ? front_order(bids_) : front_order(asks_);
+}
+
+void OrderBook::pop_best(Side side) {
+    Order* order = best_order(side);
+    if (order != nullptr) cancel(order->id);
 }
 
 } // namespace engine
