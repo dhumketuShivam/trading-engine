@@ -1,7 +1,9 @@
 #include "engine/postgres_trade_writer.hpp"
 #include <libpq-fe.h>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -12,6 +14,8 @@
 namespace engine {
 
 namespace {
+
+using Clock = std::chrono::steady_clock;
 
 // Reads a number from an environment variable, or returns `fallback`.
 std::size_t env_size(const char* name, std::size_t fallback) {
@@ -64,8 +68,8 @@ std::string quote(PGconn* conn, const std::string& text) {
     return result;
 }
 
-// Builds ONE statement that inserts the whole batch. A single statement is
-// atomic: either every row of the batch is saved, or none of them.
+// ---- Mode 1: one big INSERT statement per batch -------------------------
+
 std::string insert_statement(PGconn* conn, const std::vector<TradeRecord>& batch) {
     std::string sql =
         "INSERT INTO trades "
@@ -89,6 +93,76 @@ std::string insert_statement(PGconn* conn, const std::vector<TradeRecord>& batch
         sql += ')';
     }
     return sql;
+}
+
+// ---- Mode 2: COPY, PostgreSQL's bulk loader -----------------------------
+
+// "2026-12-19 11:24:52.431258+00" from microseconds since 1970.
+std::string format_timestamp(std::int64_t microseconds) {
+    const std::time_t seconds = static_cast<std::time_t>(microseconds / 1000000);
+    const int micros = static_cast<int>(microseconds % 1000000);
+    std::tm utc{};
+    gmtime_r(&seconds, &utc);
+    char buf[48];
+    std::snprintf(buf, sizeof buf, "%04d-%02d-%02d %02d:%02d:%02d.%06d+00",
+                  utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday,
+                  utc.tm_hour, utc.tm_min, utc.tm_sec, micros);
+    return buf;
+}
+
+// In COPY's text format, tab and newline separate fields and rows, so
+// they (and the backslash) must be escaped inside text values.
+void append_escaped(std::string& out, const std::string& text) {
+    for (const char c : text) {
+        switch (c) {
+            case '\\': out += "\\\\"; break;
+            case '\t': out += "\\t";  break;
+            case '\n': out += "\\n";  break;
+            case '\r': out += "\\r";  break;
+            default:   out += c;
+        }
+    }
+}
+
+// One line per trade, fields separated by tabs.
+std::string copy_data(const std::vector<TradeRecord>& batch) {
+    std::string data;
+    data.reserve(batch.size() * 64);
+    for (const TradeRecord& r : batch) {
+        data += format_timestamp(r.timestamp_us);
+        data += '\t';
+        append_escaped(data, r.symbol);
+        data += '\t';
+        data += std::to_string(r.trade.buy_order_id);
+        data += '\t';
+        data += std::to_string(r.trade.sell_order_id);
+        data += '\t';
+        data += std::to_string(r.trade.price);
+        data += '\t';
+        data += std::to_string(r.trade.quantity);
+        data += '\n';
+    }
+    return data;
+}
+
+void send_copy(PGconn* conn, const std::string& data) {
+    Result start(PQexec(conn,
+        "COPY trades (executed_at, symbol, buy_order_id, sell_order_id, "
+        "price, quantity) FROM STDIN"));
+    if (PQresultStatus(start.get()) != PGRES_COPY_IN) {
+        throw std::runtime_error(std::string("COPY could not start: ") +
+                                 PQerrorMessage(conn));
+    }
+    if (PQputCopyData(conn, data.data(), static_cast<int>(data.size())) != 1 ||
+        PQputCopyEnd(conn, nullptr) != 1) {
+        throw std::runtime_error(std::string("COPY failed while sending: ") +
+                                 PQerrorMessage(conn));
+    }
+    Result done(PQgetResult(conn));
+    if (PQresultStatus(done.get()) != PGRES_COMMAND_OK) {
+        throw std::runtime_error(std::string("COPY failed: ") + PQerrorMessage(conn));
+    }
+    while (PGresult* extra = PQgetResult(conn)) PQclear(extra);   // drain
 }
 
 constexpr const char* kCreateTable = R"sql(
@@ -138,13 +212,39 @@ void PostgresTradeWriter::run() {
 
         // Experiment knobs (defaults = the original behaviour).
         const std::size_t batch_size = env_size("TRADING_DB_BATCH", 500);
+        const bool use_copy    = env_size("TRADING_DB_COPY", 0) == 1;
+        const bool print_stats = env_size("TRADING_DB_STATS", 0) == 1;
         if (env_size("TRADING_DB_ASYNC_COMMIT", 0) == 1) {
             run_sql(conn.get(), "SET synchronous_commit = off");
         }
 
+        double build_seconds = 0;   // time spent preparing the text to send
+        double send_seconds = 0;    // time spent waiting for the database
+        std::size_t rows = 0;
+        std::size_t batches = 0;
+
         std::vector<TradeRecord> batch;
         while (queue_.pop_batch(batch, batch_size)) {
-            run_sql(conn.get(), insert_statement(conn.get(), batch));
+            const auto t0 = Clock::now();
+            const std::string payload =
+                use_copy ? copy_data(batch) : insert_statement(conn.get(), batch);
+            const auto t1 = Clock::now();
+            if (use_copy) send_copy(conn.get(), payload);
+            else          run_sql(conn.get(), payload);
+            const auto t2 = Clock::now();
+
+            build_seconds += std::chrono::duration<double>(t1 - t0).count();
+            send_seconds  += std::chrono::duration<double>(t2 - t1).count();
+            rows += batch.size();
+            ++batches;
+        }
+
+        if (print_stats) {
+            std::fprintf(stderr,
+                "PostgresTradeWriter: %s, %zu rows in %zu batches | "
+                "building text %.2f s | database %.2f s\n",
+                use_copy ? "COPY" : "INSERT", rows, batches,
+                build_seconds, send_seconds);
         }
     } catch (const std::exception& e) {
         std::cerr << "PostgresTradeWriter stopped: " << e.what() << '\n';
