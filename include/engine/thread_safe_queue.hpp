@@ -4,6 +4,7 @@
 #include <mutex>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace engine {
 
@@ -32,6 +33,21 @@ public:
         return value;
     }
 
+    // Waits for at least one item, then moves up to `max` items into `out`
+    // (replacing its old contents). Returns false once the queue is closed
+    // AND empty.
+    bool pop_batch(std::vector<T>& out, std::size_t max) {
+        std::unique_lock lock(mutex_);
+        cv_.wait(lock, [this] { return !items_.empty() || closed_; });
+        if (items_.empty()) return false;
+        out.clear();
+        while (!items_.empty() && out.size() < max) {
+            out.push_back(std::move(items_.front()));
+            items_.pop_front();
+        }
+        return true;
+    }
+    
     // No more pushes accepted. Items already queued can still be popped.
     void close() {
         {

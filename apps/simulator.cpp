@@ -13,6 +13,8 @@
 #include <vector>
 #include <filesystem>
 #include "engine/exchange.hpp"
+#include <memory>
+#include "engine/postgres_trade_writer.hpp"
 #include "engine/trade_logger.hpp"
 
 using namespace engine;
@@ -61,6 +63,13 @@ int main(int argc, char** argv) {
     std::filesystem::remove("trades.csv");   // start each run with a fresh file
     TradeLogger logger("trades.csv");
 
+    
+    // Optional: also store trades in PostgreSQL when TRADING_DB is set.
+    std::unique_ptr<PostgresTradeWriter> db;
+    if (const char* url = std::getenv("TRADING_DB")) {
+        db = std::make_unique<PostgresTradeWriter>(url);
+    }
+
     Exchange exchange(symbols);
     exchange.subscribe([&](const std::string& symbol, const Event& event) {
         if (std::holds_alternative<OrderAccepted>(event)) {
@@ -73,6 +82,7 @@ int main(int argc, char** argv) {
             ++trades;
             ++trades_by_symbol.at(symbol);
             logger.record(symbol, t->trade);
+            if (db) db->record(symbol, t->trade);
         }
     });
 
@@ -105,6 +115,7 @@ int main(int argc, char** argv) {
     for (std::thread& client : clients) client.join();
     exchange.stop();   // waits until every queued order has been processed
     logger.stop();     // waits until every trade is written to disk
+    if (db) db->stop();   // waits until every trade is saved in PostgreSQL
 
     const auto end = std::chrono::steady_clock::now();
     const double seconds = std::chrono::duration<double>(end - begin).count();
