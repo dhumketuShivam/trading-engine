@@ -1,6 +1,7 @@
 #include "engine/postgres_trade_writer.hpp"
 #include <libpq-fe.h>
 #include <chrono>
+#include <cstdlib>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -12,7 +13,13 @@ namespace engine {
 
 namespace {
 
-constexpr std::size_t kBatchSize = 500;
+// Reads a number from an environment variable, or returns `fallback`.
+std::size_t env_size(const char* name, std::size_t fallback) {
+    const char* value = std::getenv(name);
+    if (value == nullptr || *value == '\0') return fallback;
+    const unsigned long long parsed = std::strtoull(value, nullptr, 10);
+    return parsed > 0 ? static_cast<std::size_t>(parsed) : fallback;
+}
 
 // libpq is a C library: things must be freed by hand. These small wrappers
 // (RAII again!) free them automatically when they go out of scope.
@@ -128,8 +135,15 @@ void PostgresTradeWriter::stop() {
 void PostgresTradeWriter::run() {
     try {
         Connection conn = connect(connection_string_);
+
+        // Experiment knobs (defaults = the original behaviour).
+        const std::size_t batch_size = env_size("TRADING_DB_BATCH", 500);
+        if (env_size("TRADING_DB_ASYNC_COMMIT", 0) == 1) {
+            run_sql(conn.get(), "SET synchronous_commit = off");
+        }
+
         std::vector<TradeRecord> batch;
-        while (queue_.pop_batch(batch, kBatchSize)) {
+        while (queue_.pop_batch(batch, batch_size)) {
             run_sql(conn.get(), insert_statement(conn.get(), batch));
         }
     } catch (const std::exception& e) {
