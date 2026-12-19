@@ -25,6 +25,14 @@ std::size_t env_size(const char* name, std::size_t fallback) {
     return parsed > 0 ? static_cast<std::size_t>(parsed) : fallback;
 }
 
+
+// Reads a yes/no setting: unset means `fallback`, "0" means no, anything else means yes.
+bool env_flag(const char* name, bool fallback) {
+    const char* value = std::getenv(name);
+    if (value == nullptr || *value == '\0') return fallback;
+    return std::string(value) != "0";
+}
+
 // libpq is a C library: things must be freed by hand. These small wrappers
 // (RAII again!) free them automatically when they go out of scope.
 struct ConnDeleter {
@@ -210,11 +218,12 @@ void PostgresTradeWriter::run() {
     try {
         Connection conn = connect(connection_string_);
 
-        // Experiment knobs (defaults = the original behaviour).
-        const std::size_t batch_size = env_size("TRADING_DB_BATCH", 500);
-        const bool use_copy    = env_size("TRADING_DB_COPY", 0) == 1;
-        const bool print_stats = env_size("TRADING_DB_STATS", 0) == 1;
-        if (env_size("TRADING_DB_ASYNC_COMMIT", 0) == 1) {
+        // Tunable settings. The defaults are the fastest SAFE combination
+        // we measured (see the benchmark results in the README).
+        const std::size_t batch_size = env_size("TRADING_DB_BATCH", 5000);
+        const bool use_copy    = env_flag("TRADING_DB_COPY", true);
+        const bool print_stats = env_flag("TRADING_DB_STATS", false);
+        if (env_flag("TRADING_DB_ASYNC_COMMIT", false)) {
             run_sql(conn.get(), "SET synchronous_commit = off");
         }
 
