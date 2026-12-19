@@ -114,11 +114,13 @@ int main(int argc, char** argv) {
     }
     for (std::thread& client : clients) client.join();
     exchange.stop();   // waits until every queued order has been processed
+    const auto matched = std::chrono::steady_clock::now();
     logger.stop();     // waits until every trade is written to disk
     if (db) db->stop();   // waits until every trade is saved in PostgreSQL
 
     const auto end = std::chrono::steady_clock::now();
     const double seconds = std::chrono::duration<double>(end - begin).count();
+    const double match_seconds = std::chrono::duration<double>(matched - begin).count();
     const std::uint64_t total_orders =
         static_cast<std::uint64_t>(kClients) * orders_per_client;
 
@@ -129,8 +131,9 @@ int main(int argc, char** argv) {
     std::printf("Trades executed:   %llu\n", static_cast<unsigned long long>(trades.load()));
     std::printf("Orders cancelled:  %llu (unfilled market orders)\n",
                 static_cast<unsigned long long>(cancelled.load()));
-    std::printf("Time:              %.3f s\n", seconds);
-    std::printf("Throughput:        %.0f orders/sec\n",
+    std::printf("Matching done in:  %.3f s  (%.0f orders/sec)\n", match_seconds,
+                static_cast<double>(total_orders) / match_seconds);
+    std::printf("Everything saved:  %.3f s  (%.0f orders/sec)\n", seconds,
                 static_cast<double>(total_orders) / seconds);
 
     std::printf("\n%-10s %8s %10s %12s %12s\n",
