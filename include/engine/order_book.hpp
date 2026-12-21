@@ -24,6 +24,9 @@ public:
 
 private:
     using Level = std::list<Order>;  // FIFO queue at one price
+    
+    template <typename Book>
+    void pop_front(Book& book);   // remove the first order of the best price level
 
     std::map<Price, Level, std::greater<Price>> bids_;  // highest first
     std::map<Price, Level> asks_;                       // lowest first

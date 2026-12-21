@@ -75,9 +75,19 @@ Order* OrderBook::best_order(Side side) {
     return side == Side::Buy ? front_order(bids_) : front_order(asks_);
 }
 
+template <typename Book>
+void OrderBook::pop_front(Book& book) {
+    if (book.empty()) return;
+    auto level = book.begin();              // the best price level
+    Level& orders = level->second;
+    index_.erase(orders.front().id);        // forget the order id
+    orders.pop_front();                     // remove it from the queue
+    if (orders.empty()) book.erase(level);  // no orders left at this price
+}
+
 void OrderBook::pop_best(Side side) {
-    Order* order = best_order(side);
-    if (order != nullptr) cancel(order->id);
+    if (side == Side::Buy) pop_front(bids_);
+    else                   pop_front(asks_);
 }
 
 } // namespace engine
