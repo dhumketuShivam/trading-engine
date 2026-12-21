@@ -19,7 +19,7 @@ void AsyncEngine::cancel(OrderId id) { queue_.push(CancelOrder{id}); }
 void AsyncEngine::run() {
     while (auto command = queue_.pop()) {
         if (const auto* n = std::get_if<NewOrder>(&*command)) {
-            engine_.submit(n->order);
+            engine_.submit(n->order, trade_buffer_);
         } else if (const auto* c = std::get_if<CancelOrder>(&*command)) {
             engine_.cancel(c->id);
         }

@@ -12,6 +12,11 @@ public:
     // Any unfilled part of a Limit order rests in the book.
     std::vector<Trade> submit(Order order);
 
+    // Same, but writes the trades into `trades` (clearing it first). A caller
+    // that submits many orders can reuse one vector and avoid a heap
+    // allocation on every call.
+    void submit(Order order, std::vector<Trade>& trades);
+
     bool cancel(OrderId id);
 
     EventBus& events() { return bus_; }

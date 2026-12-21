@@ -39,6 +39,7 @@ private:
     void run();   // the engine thread's main loop
 
     MatchingEngine engine_;
+    std::vector<Trade> trade_buffer_;   // reused for every order
     ThreadSafeQueue<Command> queue_;
     std::thread worker_;
 };

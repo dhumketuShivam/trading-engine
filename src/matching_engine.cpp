@@ -14,12 +14,12 @@ bool crosses(const Order& incoming, const Order& resting) {
 
 } // namespace
 
-std::vector<Trade> MatchingEngine::submit(Order order) {
-    std::vector<Trade> trades;
+void MatchingEngine::submit(Order order, std::vector<Trade>& trades) {
+    trades.clear();
 
     if (order.quantity == 0 || book_.contains(order.id)) {
         bus_.publish(OrderRejected{order.id});
-        return trades;
+        return;
     }
     bus_.publish(OrderAccepted{order});
 
@@ -52,6 +52,11 @@ std::vector<Trade> MatchingEngine::submit(Order order) {
             bus_.publish(OrderCancelled{order.id}); // market leftover is dropped
         }
     }
+}
+
+std::vector<Trade> MatchingEngine::submit(Order order) {
+    std::vector<Trade> trades;
+    submit(order, trades);
     return trades;
 }
 

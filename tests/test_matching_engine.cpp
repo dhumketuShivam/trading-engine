@@ -125,3 +125,15 @@ TEST(MatchingEngine, CancelRemovesRestingOrder) {
     EXPECT_TRUE(eng.cancel(1));
     EXPECT_EQ(eng.book().order_count(), 0u);
 }
+
+
+TEST(MatchingEngine, SubmitCanReuseOneTradeBuffer) {
+    MatchingEngine eng;
+    std::vector<Trade> trades;
+    eng.submit(limit(1, Side::Sell, 155000, 10), trades);
+    EXPECT_TRUE(trades.empty());
+    eng.submit(limit(2, Side::Buy, 155000, 10), trades);
+    ASSERT_EQ(trades.size(), 1u);
+    eng.submit(limit(3, Side::Buy, 154000, 10), trades);   // no match
+    EXPECT_TRUE(trades.empty());                           // buffer was cleared
+}
