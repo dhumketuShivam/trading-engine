@@ -5,8 +5,8 @@ namespace engine {
 
 namespace {  // helpers visible only in this file
 
-template <typename Book>
-void remove_order(Book& book, Price price, std::list<Order>::iterator it) {
+template <typename Book, typename Iterator>
+void remove_order(Book& book, Price price, Iterator it) {
     auto level = book.find(price);
     level->second.erase(it);
     if (level->second.empty()) {
